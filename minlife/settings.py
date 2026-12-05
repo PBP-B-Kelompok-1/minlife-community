@@ -53,12 +53,14 @@ INSTALLED_APPS = [
     'weeklychallenge',
     'tailwind',
     'tailwindtheme',
-    "rest_framework",
-    "drf_spectacular",
+    'rest_framework',
+    'drf_spectacular',
     'drf_spectacular_sidecar',
+    'corsheaders',
 ]
 
 MIDDLEWARE = [
+    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -70,6 +72,9 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'minlife.urls'
+
+CORS_ALLOWED_ORIGIN_REGEXES = [r"^http://localhost:\d+$"]
+CORS_ALLOW_CREDENTIALS = True
 
 TEMPLATES = [
     {
