@@ -76,6 +76,10 @@ ROOT_URLCONF = 'minlife.urls'
 CORS_ALLOWED_ORIGIN_REGEXES = [r"^http://localhost:\d+$"]
 CORS_ALLOW_CREDENTIALS = True
 
+
+SESSION_COOKIE_SAMESITE = "None"
+SESSION_COOKIE_SECURE = True
+
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
