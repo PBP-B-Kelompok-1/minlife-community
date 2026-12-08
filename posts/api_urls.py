@@ -15,4 +15,5 @@ urlpatterns = [
     path("<uuid:post_id>/comments/create", api.CommentCreateAPIView.as_view(), name="create_comment"),
     path("comments/<uuid:comment_id>/delete", api.CommentDeleteAPIView.as_view(), name="delete_comment"),
     path("comments/<uuid:comment_id>/vote", api.CommentVoteAPIView.as_view(), name="vote_comment"),
+    path("tags", api.TagsListAPIView.as_view(), name="get_tags_json"),
 ]

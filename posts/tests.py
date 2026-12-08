@@ -471,6 +471,28 @@ class GetPostsJsonTests(PostsTestCase):
         self.assertEqual(response.status_code, 405)
 
 
+class GetTagsJsonTests(PostsTestCase):
+    def test_get_tags_json_returns_all_tags_in_title_order(self):
+        second_tag = Tag.objects.create(title="question")
+        first_tag = Tag.objects.create(title="article")
+
+        response = self.client.get(reverse("posts_api:get_tags_json"))
+
+        self.assertEqual(response.status_code, 200)
+        expected_tags = Tag.objects.order_by("title", "pk")
+        self.assertEqual(
+            response.json()["data"],
+            [{"id": str(tag.pk), "title": tag.title} for tag in expected_tags],
+        )
+        self.assertIn(first_tag, expected_tags)
+        self.assertIn(second_tag, expected_tags)
+
+    def test_get_tags_json_only_allows_get_requests(self):
+        response = self.client.post(reverse("posts_api:get_tags_json"))
+
+        self.assertEqual(response.status_code, 405)
+
+
 class ShowPostAndGetPostJsonTests(PostsTestCase):
     def setUp(self):
         super().setUp()
