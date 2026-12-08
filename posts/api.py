@@ -12,7 +12,7 @@ from drf_spectacular.utils import extend_schema, extend_schema_field
 from weeklychallenge.services import award_badge_if_eligible
 
 from .forms import CommentForm, PostForm
-from .models import Comment, Post, Vote
+from .models import Comment, Post, Tag, Vote
 
 
 class PostSerializer(serializers.ModelSerializer):
@@ -73,6 +73,12 @@ class PostSerializer(serializers.ModelSerializer):
         return user.is_authenticated and (user == post.author or user.has_perm("posts.delete_post"))
 
 
+class TagSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Tag
+        fields = ("id", "title")
+
+
 class CommentSerializer(serializers.ModelSerializer):
     user_id = serializers.SerializerMethodField()
     username = serializers.SerializerMethodField()
@@ -128,6 +134,10 @@ class CommentSerializer(serializers.ModelSerializer):
 
 class PostListResponseSerializer(serializers.Serializer):
     data = PostSerializer(many=True)
+
+
+class TagListResponseSerializer(serializers.Serializer):
+    data = TagSerializer(many=True)
 
 
 class PostDetailResponseSerializer(serializers.Serializer):
@@ -190,6 +200,17 @@ class PostListAPIView(APIView):
     def get(self, request):
         posts = Post.objects.select_related("author").prefetch_related("tags")
         return Response({"data": PostSerializer(posts, many=True, context={"request": request}).data})
+
+
+class TagsListAPIView(APIView):
+    @extend_schema(
+        operation_id="posts_tags_list",
+        tags=["Posts"],
+        responses={200: TagListResponseSerializer},
+    )
+    def get(self, request):
+        tags = Tag.objects.order_by("title", "pk")
+        return Response({"data": TagSerializer(tags, many=True).data})
 
 
 class PostDetailAPIView(APIView):
