@@ -24,6 +24,7 @@ from django.urls import reverse
 from PIL import Image
 from rest_framework.test import APIClient, APITestCase
 
+from posts.models import Post
 from .models import Badge, Follow, SocialLink, UserBadge
 
 User = get_user_model()
@@ -308,6 +309,32 @@ class ProfileApiTests(ApiTestCase):
 
     def test_avatar_url_is_empty_without_a_photo(self):
         self.assertEqual(self.client.get(self.detail_url(self.bob)).json()["avatar_url"], "")
+
+    def test_user_posts_returns_only_that_users_posts(self):
+        bob_post = Post.objects.create(author=self.bob, title="Bob's post", content="hello")
+        Post.objects.create(author=self.alice, title="Alice's post", content="hi")
+
+        response = self.client.get(self.url("user_posts", user_id=self.bob.id))
+
+        self.assertEqual(response.status_code, 200)
+        posts = response.json()["data"]
+        self.assertEqual([post["id"] for post in posts], [str(bob_post.id)])
+        self.assertEqual(posts[0]["user_id"], str(self.bob.id))
+
+    def test_user_posts_is_public_and_empty_for_a_user_without_posts(self):
+        response = self.client.get(self.url("user_posts", user_id=self.carol.id))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"], [])
+
+    def test_unknown_and_inactive_user_posts_are_404(self):
+        unknown_url = self.url("user_posts", user_id=uuid.uuid4())
+        self.assertEqual(self.client.get(unknown_url).status_code, 404)
+
+        self.carol.is_active = False
+        self.carol.save()
+        inactive_url = self.url("user_posts", user_id=self.carol.id)
+        self.assertEqual(self.client.get(inactive_url).status_code, 404)
 
 
 @override_settings(MEDIA_ROOT=TEMP_MEDIA)
