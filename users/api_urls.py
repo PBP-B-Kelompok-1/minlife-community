@@ -17,6 +17,7 @@ urlpatterns = [
 
     # other users
     path("search/", views.UserSearchView.as_view(), name="user_search"),
+    path("<uuid:user_id>/posts/", views.UserPostsView.as_view(), name="user_posts"),
     path("<uuid:user_id>/", views.UserDetailView.as_view(), name="user_detail"),
     path("<uuid:user_id>/follow/", views.FollowView.as_view(), name="user_follow"),
     path("<uuid:user_id>/following/", views.FollowingListView.as_view(), name="user_following"),

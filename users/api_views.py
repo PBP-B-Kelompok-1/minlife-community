@@ -88,6 +88,25 @@ class LogoutView(APIView):
 # ---------------------------------------------------------------------------
 # Profiles
 # ---------------------------------------------------------------------------
+class UserPostsView(APIView):
+    """GET /api/v1/users/<id>/posts/ - public posts created by one user."""
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request, user_id):
+        from posts.api import PostSerializer
+        from posts.models import Post
+
+        profile_user = get_object_or_404(User, pk=user_id, is_active=True)
+        posts = (
+            Post.objects.filter(author=profile_user)
+            .select_related("author")
+            .prefetch_related("tags")
+        )
+        return Response({
+            "data": PostSerializer(posts, many=True, context={"request": request}).data
+        })
+
+
 class UserDetailView(FollowingContextMixin, generics.RetrieveAPIView):
     """GET /api/users/<id>/  public profile"""
     queryset = User.objects.filter(is_active=True)
