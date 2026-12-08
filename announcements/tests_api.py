@@ -5,6 +5,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.db import connection, transaction
+from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -318,6 +319,33 @@ class NotificationSubscriptionAPITests(AnnouncementAPITestBase):
 
 
 class AnnouncementSessionCSRFApiTests(AnnouncementAPITestBase):
+    def test_web_session_requires_login(self):
+        response = self.client.get(self.url("announcement-web-session"))
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn("csrf_token", response.data)
+
+    @override_settings(CSRF_TRUSTED_ORIGINS=["http://localhost:8766"])
+    def test_web_session_provides_a_csrf_token_for_the_trusted_preview(self):
+        client = APIClient(enforce_csrf_checks=True)
+        client.force_login(self.moderator)
+        response = client.get(self.url("announcement-web-session"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["id"], str(self.moderator.pk))
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertIn("csrftoken", client.cookies)
+
+        token = response.data["csrf_token"]
+        rejected = client.post(
+            self.url(), self.payload(), format="json",
+            HTTP_ORIGIN="http://localhost:8767", HTTP_X_CSRFTOKEN=token,
+        )
+        self.assertEqual(rejected.status_code, 403)
+        created = client.post(
+            self.url(), self.payload(), format="json",
+            HTTP_ORIGIN="http://localhost:8766", HTTP_X_CSRFTOKEN=token,
+        )
+        self.assertEqual(created.status_code, 201)
+
     def test_session_writes_require_csrf_for_crud_and_subscription(self):
         client = APIClient(enforce_csrf_checks=True)
         client.force_login(self.moderator)

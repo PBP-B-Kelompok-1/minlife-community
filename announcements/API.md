@@ -37,12 +37,19 @@ Semua endpoint baru memakai trailing slash.
 | PATCH | `<uuid>/` | `announcements.change_announcement` | 200 objek hasil edit parsial |
 | DELETE | `<uuid>/` | `announcements.delete_announcement` | 204 tanpa body |
 | GET | `capabilities/` | Publik | 200 capabilities user saat ini |
+| GET | `web-session/` | Login | 200 ID akun dan token CSRF untuk Flutter Web |
 | POST | `notifications/subscribe/` | Login | 201 subscription baru / 200 sudah ada |
 | POST | `notifications/unsubscribe/` | Login | 200, termasuk bila subscription sudah tidak ada |
 
 Tidak cukup hanya menyembunyikan tombol moderator: server memeriksa model permission
 pada setiap request write. User login biasa dapat subscribe/unsubscribe tetapi tidak
 otomatis mendapat hak CRUD announcement.
+
+## Sesi Flutter Web
+
+Setelah login melalui API Users, Flutter Web mengirim cookie sesi lewat browser dan mengambil token dari `GET /api/v1/announcements/web-session/`. Respons berisi `id` dan `csrf_token`, dengan header `Cache-Control` yang melarang penyimpanan respons. Flutter menyertakan token pada `X-CSRFToken` ketika mengubah data. Izin moderator tetap diperiksa oleh endpoint CRUD.
+
+Untuk preview lintas origin, set `FLUTTER_PREVIEW_ORIGIN` di lingkungan Django ke origin yang tepat, misalnya `http://localhost:8766`. Saat Flutter dan Django dijalankan lokal, gunakan hostname `localhost` untuk keduanya. Jika preview mengakses PWS, konfigurasi ini perlu disetel pada deployment Django yang dipakai preview.
 
 ## Kontrak JSON
 
