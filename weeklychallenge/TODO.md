@@ -107,8 +107,9 @@ demonstration.
 - [x] Add nested task serialization, validation parity, overlap checks, and atomic writes.
 - [x] Implement cumulative task reveal and upcoming-challenge teaser responses.
 - [x] Add pagination, filtering, search, leaderboard sorting, and absolute image URLs.
-- [x] Preserve CSRF protection with DRF `SessionAuthentication`.
-- [x] Add read, create, validation, CSRF, update, delete, and query-count API tests.
+- [x] Use the project's `CsrfExemptSessionAuthentication` for Flutter API writes,
+      matching the Users/Posts APIs.
+- [x] Add read, create, validation, CSRF-exemption, update, delete, and query-count API tests.
 - [x] Document the REST API contract, examples, dependencies, and open auth question.
 
 ### Flutter work deferred to the next round

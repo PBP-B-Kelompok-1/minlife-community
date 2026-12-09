@@ -303,9 +303,10 @@ understandable error instead of silently reporting success.
 ## REST API contract
 
 The API is mounted at `/api/v1/challenges/`. It uses Django REST Framework
-function-based views, `SessionAuthentication`, and the existing Django user
-session. Clients must include a valid CSRF token for write requests; the API
-does not disable CSRF protection.
+function-based views, `CsrfExemptSessionAuthentication`, and the existing
+Django user session. Writes from a logged-in session do not require a CSRF
+token. This behavior applies to PWS only after the code is pushed there
+manually.
 
 ### Endpoints
 
@@ -517,8 +518,8 @@ curl "BASE_URL/api/v1/challenges/1/"
 curl "BASE_URL/api/v1/challenges/1/submissions/?sort=score&page_size=10"
 ```
 
-Authenticated writes must use the existing Django session and include that
-session's CSRF token. The Posts module, not this API, creates submissions:
+Authenticated writes use the existing Django session and do not require a CSRF
+token. The Posts module, not this API, creates submissions:
 
 ```text
 Client -> existing Django session -> Posts create flow
@@ -533,7 +534,8 @@ Client -> existing Django session -> Posts create flow
   reads the Post title, image, author, and Vote score.
 - **Users:** owns the UUID-based User model, Django session login/logout, Badge,
   UserBadge, and the `Moderator` group with Weekly Challenge model permissions.
-  Flutter login and CSRF handling are not defined by this module.
+  The API uses `CsrfExemptSessionAuthentication`; Flutter must retain and send
+  the session cookie on API requests.
 
 ## Important design choices
 
@@ -624,5 +626,150 @@ deployed environments.
 
 ## Questions for teammates
 
-- Flutter login and CSRF handling are pending confirmation from the Users module
-  owner. The Django API currently uses DRF `SessionAuthentication`.
+- Confirm the Flutter client retains and sends the session cookie for API requests,
+  including on the deployed HTTPS origin.
+
+## Flutter API integration log
+
+### Decisions
+
+- D1 uses the project's `CsrfExemptSessionAuthentication` for Weekly Challenge
+  API requests, matching the Users/Posts APIs. Logged-in session writes do not
+  require a CSRF token; the PWS behavior changes only after a manual push.
+
+### Journal
+
+### D1 - Enabling Flutter session writes
+
+- Date: 2026-12-09
+- Suggested commit message: `fix(weeklychallenge): allow cookie-session writes from the mobile app (CSRF-exempt API auth)`
+- Files changed:
+  - `weeklychallenge/api_views.py`
+  - `weeklychallenge/tests_api.py`
+  - `weeklychallenge/README.md`
+  - `weeklychallenge/TODO.md`
+- What and why: Applied manually by author. The API uses the shared session
+  authentication class and the test checks anonymous, ordinary-user, and
+  moderator writes without a CSRF token.
+- How to verify: The author ran `python manage.py test weeklychallenge`
+  locally. Result reported by the author: `Ran 90 tests ... OK`.
+
+### D2 - Documenting the Flutter API contract
+
+- Date: 2026-12-09
+- Suggested commit message: `docs(weeklychallenge): add Flutter API contract`
+- Files changed:
+  - `weeklychallenge/FLUTTER_API_CONTRACT.md`
+  - `weeklychallenge/README.md`
+- What and why: Documented the mounted API routes, serializer shapes,
+  validation rules, permission behavior, errors, business rules, and known
+  quirks for the Flutter implementation.
+- How to verify: Compare the contract with `weeklychallenge/api_views.py`,
+  `weeklychallenge/serializers.py`, `weeklychallenge/models.py`, and
+  `weeklychallenge/tests_api.py`.
+
+### D3 - Adding post-PWS verification commands
+
+- Date: 2026-12-09
+- Suggested commit message: `docs(weeklychallenge): add post-deploy verification checklist`
+- Files changed:
+  - `weeklychallenge/README.md`
+- What and why: Added a Windows PowerShell `curl.exe` smoke-check sequence for
+  session login, public reads, moderator creation without a CSRF header, and
+  deletion of the created challenge.
+- How to verify: Review and run the commands in “Verify after PWS push” after
+  manually deploying the code.
+
+### Notes for teammates
+
+- PWS deployment remains a manual push; merging a PR does not deploy this API.
+- No files were found under `weeklychallenge/templates/**`; the contract marks
+  the requested module-template UI string inventory as `NOT FOUND`.
+
+### Open questions
+
+- Confirm which Flutter app layer owns retaining and sending the Django session
+  cookie on the deployed HTTPS origin.
+
+### Status / handoff
+
+- Done: D1 was applied manually by the author. The author verified D1 tests with
+  `python manage.py test weeklychallenge`: `Ran 90 tests ... OK`. The D2 contract
+  and D3 PWS checklist are documented; no PWS verification is claimed.
+- Remaining steps (all not yet done):
+  1. [ ] (a) Author commits D1-D3.
+  2. [ ] (b) Author merges or pushes the branch so the deployed branch contains
+         the CSRF change.
+  3. [ ] (c) Author pushes to PWS manually.
+  4. [ ] (d) Author runs the “Verify after PWS push” checklist.
+  5. [ ] (e) After it passes, the Flutter session is told “PWS updated”.
+
+### AI disclosure
+
+- Tools used: GitHub Copilot agent. Claude was not used.
+- AI-generated: API contract structure, source-grounded summaries, examples,
+  and this journal entry.
+- Manual fixes by author: <fill in>.
+
+## Verify after PWS push
+
+**Push the code to PWS manually before running these checks.** Replace the
+base URL and login placeholders with the PWS host and a moderator account.
+Choose a `week_start` that does not overlap another challenge. The create
+request intentionally has no CSRF header; expect `201 Created` only after D1
+has been pushed to PWS.
+
+Run these commands in Windows PowerShell:
+
+```powershell
+$BASE_URL = "https://<your-pws-host>"
+$USERNAME = "<moderator-username>"
+$PASSWORD = "<moderator-password>"
+$COOKIE_JAR = Join-Path $env:TEMP "weeklychallenge-cookies.txt"
+
+# Log in and save the session cookie; expect HTTP 200.
+$loginJson = @{ username = $USERNAME; password = $PASSWORD } | ConvertTo-Json -Compress
+curl.exe -i -c "$COOKIE_JAR" -b "$COOKIE_JAR" `
+  -H "Content-Type: application/json" `
+  --data-raw $loginJson `
+  "$BASE_URL/api/v1/users/login/"
+
+# Current challenge: expect HTTP 200, or the documented 404 if none is active.
+curl.exe -i -b "$COOKIE_JAR" "$BASE_URL/api/v1/challenges/current/"
+
+# Capabilities: expect HTTP 200, with can_create/change/delete true for a moderator.
+curl.exe -i -b "$COOKIE_JAR" "$BASE_URL/api/v1/challenges/capabilities/"
+
+# Challenge list: expect HTTP 200.
+curl.exe -i -b "$COOKIE_JAR" "$BASE_URL/api/v1/challenges/?status=all&page_size=6"
+
+# Create a challenge: expect HTTP 201. Change week_start if it overlaps an existing challenge.
+$createJson = @{
+  title = "PWS verification challenge"
+  background = "PWS verification"
+  description = "Temporary deployment smoke test"
+  goal = "Verify the Weekly Challenge API"
+  upvote_threshold = 1
+  week_start = (Get-Date).AddDays(100).ToString("yyyy-MM-dd")
+  tasks = @(
+    @{
+      day_number = 1
+      title = "Verify API"
+      description = "Temporary smoke-test task"
+    }
+  )
+} | ConvertTo-Json -Depth 5 -Compress
+
+# No X-CSRFToken header is sent.
+curl.exe -i -b "$COOKIE_JAR" `
+  -H "Content-Type: application/json" `
+  --data-raw $createJson `
+  "$BASE_URL/api/v1/challenges/"
+
+# Copy the created object's integer id from the 201 JSON response.
+$CHALLENGE_ID = "<id-from-create-response>"
+
+# Delete the test challenge: expect HTTP 204 No Content and an empty body.
+curl.exe -i -b "$COOKIE_JAR" -X DELETE `
+  "$BASE_URL/api/v1/challenges/$CHALLENGE_ID/"
+```

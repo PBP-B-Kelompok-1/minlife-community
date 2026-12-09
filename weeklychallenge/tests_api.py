@@ -519,36 +519,37 @@ class ChallengeCreateAPITests(ChallengeAPITestBase):
 
         self.assertEqual(response.status_code, 405)
 
-    def test_session_authentication_requires_and_accepts_csrf_token(self):
-        from django.urls import reverse
+    def test_session_authentication_does_not_require_csrf_token(self):
         from rest_framework.test import APIClient
 
-        client = APIClient(enforce_csrf_checks=True)
-        self.assertTrue(
-            client.login(username="moderator-api-user", password="test-password")
-        )
-        client.get(reverse("users:login"))
-        csrf_token = client.cookies["csrftoken"].value
         payload = self.create_payload(
             title="CSRF challenge",
             week_start=self.today + timedelta(days=200),
         )
 
-        rejected = client.post(
-            self.url("challenge-list"),
-            payload,
-            format="json",
+        anonymous_client = APIClient(enforce_csrf_checks=True)
+        response = anonymous_client.post(
+            self.url("challenge-list"), payload, format="json"
         )
-        self.assertEqual(rejected.status_code, 403)
-        self.assertFalse(Challenge.objects.filter(title="CSRF challenge").exists())
+        self.assertIn(response.status_code, (401, 403))
 
-        accepted = client.post(
-            self.url("challenge-list"),
-            payload,
-            format="json",
-            HTTP_X_CSRFTOKEN=csrf_token,
+        normal_client = APIClient(enforce_csrf_checks=True)
+        self.assertTrue(
+            normal_client.login(username="normal-api-user", password="test-password")
         )
-        self.assertEqual(accepted.status_code, 201)
+        response = normal_client.post(
+            self.url("challenge-list"), payload, format="json"
+        )
+        self.assertEqual(response.status_code, 403)
+
+        moderator_client = APIClient(enforce_csrf_checks=True)
+        self.assertTrue(
+            moderator_client.login(username="moderator-api-user", password="test-password")
+        )
+        response = moderator_client.post(
+            self.url("challenge-list"), payload, format="json"
+        )
+        self.assertEqual(response.status_code, 201)
         self.assertTrue(Challenge.objects.filter(title="CSRF challenge").exists())
 
 
