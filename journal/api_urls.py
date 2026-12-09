@@ -1,12 +1,11 @@
 from django.urls import path
 
-from . import views
+from .api_views import JournalEntryAPIView, JournalEntryDeleteAPIView, JournalMonthAPIView
 
 app_name = "journal_api"
 
 urlpatterns = [
-    # API untuk Flutter
-    path("month/", views.month_api, name="month"),
-    path("entry/<str:date_str>/", views.entry_api, name="entry"),
-    path("entry/<str:date_str>/delete/", views.entry_delete_api, name="entry_delete"),
+    path("month/", JournalMonthAPIView.as_view(), name="month"),
+    path("entry/<str:date_str>/", JournalEntryAPIView.as_view(), name="entry"),
+    path("entry/<str:date_str>/delete/", JournalEntryDeleteAPIView.as_view(), name="entry_delete"),
 ]
