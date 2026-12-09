@@ -34,6 +34,9 @@ else:
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "clement-kevin-minlifecommunity.pws.cs.ui.ac.id"]
 CSRF_TRUSTED_ORIGINS = ["http://localhost", "http://127.0.0.1", "https://clement-kevin-minlifecommunity.pws.cs.ui.ac.id"]
+FLUTTER_PREVIEW_ORIGIN = os.getenv("FLUTTER_PREVIEW_ORIGIN", "").strip()
+if FLUTTER_PREVIEW_ORIGIN:
+    CSRF_TRUSTED_ORIGINS.append(FLUTTER_PREVIEW_ORIGIN)
 
 
 # Application definition
@@ -74,11 +77,15 @@ MIDDLEWARE = [
 ROOT_URLCONF = 'minlife.urls'
 
 CORS_ALLOWED_ORIGIN_REGEXES = [r"^http://localhost:\d+$"]
+CORS_ALLOWED_ORIGINS = [FLUTTER_PREVIEW_ORIGIN] if FLUTTER_PREVIEW_ORIGIN else []
 CORS_ALLOW_CREDENTIALS = True
 
 
 SESSION_COOKIE_SAMESITE = "None"
 SESSION_COOKIE_SECURE = True
+if PRODUCTION and FLUTTER_PREVIEW_ORIGIN:
+    CSRF_COOKIE_SAMESITE = "None"
+    CSRF_COOKIE_SECURE = True
 
 TEMPLATES = [
     {
