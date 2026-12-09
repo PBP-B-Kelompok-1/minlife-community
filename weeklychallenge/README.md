@@ -651,10 +651,8 @@ deployed environments.
 - What and why: Applied manually by author. The API uses the shared session
   authentication class and the test checks anonymous, ordinary-user, and
   moderator writes without a CSRF token.
-- How to verify: `python manage.py test weeklychallenge`. Attempted with the
-  system Python and existing `venv`; both are missing declared dependencies
-  (`drf_spectacular` and `rest_framework`, respectively). Dependency restoration
-  was denied, so this test result is blocked, not passing.
+- How to verify: The author ran `python manage.py test weeklychallenge`
+  locally. Result reported by the author: `Ran 90 tests ... OK`.
 
 ### D2 - Documenting the Flutter API contract
 
@@ -668,8 +666,7 @@ deployed environments.
   quirks for the Flutter implementation.
 - How to verify: Compare the contract with `weeklychallenge/api_views.py`,
   `weeklychallenge/serializers.py`, `weeklychallenge/models.py`, and
-  `weeklychallenge/tests_api.py`. `python manage.py test weeklychallenge` is
-  currently blocked by missing dependencies (see D1).
+  `weeklychallenge/tests_api.py`.
 
 ### D3 - Adding post-PWS verification commands
 
@@ -691,20 +688,21 @@ deployed environments.
 
 ### Open questions
 
-- The test suite needs the project's declared dependencies restored before it
-  can be run in this environment.
 - Confirm which Flutter app layer owns retaining and sending the Django session
   cookie on the deployed HTTPS origin.
 
 ### Status / handoff
 
-- Done: D1 was applied manually by the author; README/TODO wording is aligned.
-  D2 contract is ready to copy into the Flutter repository.
-- Next: Restore the project's declared dependencies and rerun D1 tests.
-- Known blocker: `python manage.py test weeklychallenge` cannot initialize
-  Django until missing dependencies are available; no test result is claimed.
-- PWS: D3 smoke commands are ready. Manually push the changes before relying on
-  this contract against the deployed server.
+- Done: D1 was applied manually by the author. The author verified D1 tests with
+  `python manage.py test weeklychallenge`: `Ran 90 tests ... OK`. The D2 contract
+  and D3 PWS checklist are documented; no PWS verification is claimed.
+- Remaining steps (all not yet done):
+  1. [ ] (a) Author commits D1-D3.
+  2. [ ] (b) Author merges or pushes the branch so the deployed branch contains
+         the CSRF change.
+  3. [ ] (c) Author pushes to PWS manually.
+  4. [ ] (d) Author runs the “Verify after PWS push” checklist.
+  5. [ ] (e) After it passes, the Flutter session is told “PWS updated”.
 
 ### AI disclosure
 
