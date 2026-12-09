@@ -1,5 +1,4 @@
 import json
-import logging
 
 from django.conf import settings
 from django.contrib import messages
@@ -15,10 +14,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from .forms import AnnouncementForm
 from .models import Announcement, FCMSubscription
-from .notifications import send_announcement_notification
-
-
-logger = logging.getLogger(__name__)
+from .notifications import queue_announcement_notification
 
 
 SORT_ORDERS = {
@@ -58,16 +54,6 @@ def _get_filter_values(request):
     if sort not in SORT_ORDERS:
         sort = "newest"
     return query, sort
-
-
-def _send_announcement_notification_safely(announcement, detail_url):
-    try:
-        send_announcement_notification(announcement, detail_url)
-    except Exception:
-        logger.exception(
-            "Could not send notification for announcement %s.",
-            announcement.pk,
-        )
 
 
 def _get_filtered_announcements(request):
@@ -179,7 +165,7 @@ def create_announcement(request):
             )
         )
         transaction.on_commit(
-            lambda: _send_announcement_notification_safely(
+            lambda: queue_announcement_notification(
                 announcement,
                 detail_url,
             )
