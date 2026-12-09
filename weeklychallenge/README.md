@@ -303,9 +303,10 @@ understandable error instead of silently reporting success.
 ## REST API contract
 
 The API is mounted at `/api/v1/challenges/`. It uses Django REST Framework
-function-based views, `SessionAuthentication`, and the existing Django user
-session. Clients must include a valid CSRF token for write requests; the API
-does not disable CSRF protection.
+function-based views, `CsrfExemptSessionAuthentication`, and the existing
+Django user session. Writes from a logged-in session do not require a CSRF
+token. This behavior applies to PWS only after the code is pushed there
+manually.
 
 ### Endpoints
 
@@ -517,8 +518,8 @@ curl "BASE_URL/api/v1/challenges/1/"
 curl "BASE_URL/api/v1/challenges/1/submissions/?sort=score&page_size=10"
 ```
 
-Authenticated writes must use the existing Django session and include that
-session's CSRF token. The Posts module, not this API, creates submissions:
+Authenticated writes use the existing Django session and do not require a CSRF
+token. The Posts module, not this API, creates submissions:
 
 ```text
 Client -> existing Django session -> Posts create flow
@@ -533,7 +534,8 @@ Client -> existing Django session -> Posts create flow
   reads the Post title, image, author, and Vote score.
 - **Users:** owns the UUID-based User model, Django session login/logout, Badge,
   UserBadge, and the `Moderator` group with Weekly Challenge model permissions.
-  Flutter login and CSRF handling are not defined by this module.
+  The API uses `CsrfExemptSessionAuthentication`; Flutter must retain and send
+  the session cookie on API requests.
 
 ## Important design choices
 
@@ -624,5 +626,77 @@ deployed environments.
 
 ## Questions for teammates
 
-- Flutter login and CSRF handling are pending confirmation from the Users module
-  owner. The Django API currently uses DRF `SessionAuthentication`.
+- Confirm the Flutter client retains and sends the session cookie for API requests,
+  including on the deployed HTTPS origin.
+
+## Flutter API integration log
+
+### Decisions
+
+- D1 uses the project's `CsrfExemptSessionAuthentication` for Weekly Challenge
+  API requests, matching the Users/Posts APIs. Logged-in session writes do not
+  require a CSRF token; the PWS behavior changes only after a manual push.
+
+### Journal
+
+### D1 - Enabling Flutter session writes
+
+- Date: 2026-12-09
+- Suggested commit message: `fix(weeklychallenge): allow cookie-session writes from the mobile app (CSRF-exempt API auth)`
+- Files changed:
+  - `weeklychallenge/api_views.py`
+  - `weeklychallenge/tests_api.py`
+  - `weeklychallenge/README.md`
+  - `weeklychallenge/TODO.md`
+- What and why: Applied manually by author. The API uses the shared session
+  authentication class and the test checks anonymous, ordinary-user, and
+  moderator writes without a CSRF token.
+- How to verify: `python manage.py test weeklychallenge`. Attempted with the
+  system Python and existing `venv`; both are missing declared dependencies
+  (`drf_spectacular` and `rest_framework`, respectively). Dependency restoration
+  was denied, so this test result is blocked, not passing.
+
+### D2 - Documenting the Flutter API contract
+
+- Date: 2026-12-09
+- Suggested commit message: `docs(weeklychallenge): add Flutter API contract`
+- Files changed:
+  - `weeklychallenge/FLUTTER_API_CONTRACT.md`
+  - `weeklychallenge/README.md`
+- What and why: Documented the mounted API routes, serializer shapes,
+  validation rules, permission behavior, errors, business rules, and known
+  quirks for the Flutter implementation.
+- How to verify: Compare the contract with `weeklychallenge/api_views.py`,
+  `weeklychallenge/serializers.py`, `weeklychallenge/models.py`, and
+  `weeklychallenge/tests_api.py`. `python manage.py test weeklychallenge` is
+  currently blocked by missing dependencies (see D1).
+
+### Notes for teammates
+
+- PWS deployment remains a manual push; merging a PR does not deploy this API.
+- No files were found under `weeklychallenge/templates/**`; the contract marks
+  the requested module-template UI string inventory as `NOT FOUND`.
+
+### Open questions
+
+- The test suite needs the project's declared dependencies restored before it
+  can be run in this environment.
+- Confirm which Flutter app layer owns retaining and sending the Django session
+  cookie on the deployed HTTPS origin.
+
+### Status / handoff
+
+- Done: D1 was applied manually by the author; README/TODO wording is aligned.
+  D2 contract is ready to copy into the Flutter repository.
+- Next: After the D2 checkpoint, resume with D1 verification and then D3.
+- Known blocker: `python manage.py test weeklychallenge` cannot initialize
+  Django until missing dependencies are available; no test result is claimed.
+- PWS: manually push the changes before relying on this contract against the
+  deployed server.
+
+### AI disclosure
+
+- Tools used: GitHub Copilot agent. Claude was not used.
+- AI-generated: API contract structure, source-grounded summaries, examples,
+  and this journal entry.
+- Manual fixes by author: <fill in>.

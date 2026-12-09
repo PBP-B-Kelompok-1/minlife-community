@@ -24,7 +24,10 @@ from .services import (
     update_challenge_from_data,
 )
 
-API_AUTHENTICATION_CLASSES = (SessionAuthentication,)
+from users.authentication import CsrfExemptSessionAuthentication
+
+# Flutter's CookieRequest cannot send CSRF tokens; use the same auth as Users/Posts.
+API_AUTHENTICATION_CLASSES = (CsrfExemptSessionAuthentication,)
 
 
 class ChallengePagination(PageNumberPagination):
