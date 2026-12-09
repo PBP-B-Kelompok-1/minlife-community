@@ -2,8 +2,10 @@ import logging
 
 from django.db import transaction
 from django.db.models import Q
+from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
+from django.views.decorators.cache import never_cache
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import (
@@ -105,6 +107,17 @@ def announcement_capabilities(request):
         "can_create": request.user.has_perm("announcements.add_announcement"),
         "can_change": request.user.has_perm("announcements.change_announcement"),
         "can_delete": request.user.has_perm("announcements.delete_announcement"),
+    })
+
+
+@never_cache
+@api_view(["GET"])
+@authentication_classes(API_AUTHENTICATION_CLASSES)
+@permission_classes([IsAuthenticated])
+def announcement_web_session(request):
+    return Response({
+        "id": str(request.user.pk),
+        "csrf_token": get_token(request),
     })
 
 
