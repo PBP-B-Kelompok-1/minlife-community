@@ -1,5 +1,3 @@
-import logging
-
 from django.db import transaction
 from django.db.models import Q
 from django.middleware.csrf import get_token
@@ -16,12 +14,11 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from .models import Announcement, FCMSubscription
-from .notifications import send_announcement_notification
+from .notifications import queue_announcement_notification
 from .permissions import AnnouncementPermission
 from .serializers import AnnouncementSerializer, NotificationSubscriptionSerializer
 
 
-logger = logging.getLogger(__name__)
 API_AUTHENTICATION_CLASSES = (SessionAuthentication,)
 SORT_ORDERS = {
     "newest": ("-created_at", "-id"),
@@ -33,16 +30,6 @@ class AnnouncementPagination(PageNumberPagination):
     page_size = 10
     page_size_query_param = "page_size"
     max_page_size = 50
-
-
-def _send_notification_safely(announcement, detail_url):
-    try:
-        send_announcement_notification(announcement, detail_url)
-    except Exception:
-        # An external push failure must not turn a saved announcement into a 500.
-        logger.exception(
-            "Could not send notification for announcement %s.", announcement.pk,
-        )
 
 
 @api_view(["GET", "POST"])
@@ -59,7 +46,7 @@ def announcement_list_create(request):
                 kwargs={"announcement_id": announcement.pk},
             ))
             transaction.on_commit(
-                lambda: _send_notification_safely(announcement, detail_url)
+                lambda: queue_announcement_notification(announcement, detail_url)
             )
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 

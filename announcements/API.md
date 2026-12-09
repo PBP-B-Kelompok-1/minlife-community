@@ -166,8 +166,12 @@ Kedua endpoint subscription menerima payload:
 Halaman Flutter -> service HTTP asinkron -> API DRF PWS -> database Django
 JSON respons -> model Dart -> state loading/success/empty/error -> widget
 Form moderator -> session + CSRF -> serializer/permission DRF -> database
-Create tersimpan -> on_commit -> FCM -> perangkat -> buka detail berdasarkan ID
+Create tersimpan -> on_commit -> antrean push di proses Django
+                                          -> FCM -> perangkat -> detail berdasarkan ID
 ```
+
+Respons create tidak menunggu FCM. Antrean push bersifat best-effort dan job
+tertunda dapat hilang jika proses Django berhenti sebelum sempat mengirimnya.
 
 Simpan base URL di konfigurasi aplikasi. Parser list membaca `results`, sedangkan parser
 detail membaca objek langsung. DELETE sukses 204 tidak memiliki JSON untuk di-decode.

@@ -1214,8 +1214,8 @@ class AnnouncementNotificationSendTests(TestCase):
             "content": "Join us this Saturday at 08:00.",
         }
 
-    @patch("announcements.views.send_announcement_notification")
-    def test_successful_create_triggers_notification_with_absolute_detail_url(
+    @patch("announcements.views.queue_announcement_notification")
+    def test_successful_create_queues_notification_with_absolute_detail_url(
         self,
         send_notification,
     ):
@@ -1421,8 +1421,8 @@ class AnnouncementNotificationSendTests(TestCase):
         get_firebase_app.assert_not_called()
 
     @patch(
-        "announcements.views.send_announcement_notification",
-        side_effect=RuntimeError("Firebase is unavailable"),
+        "announcements.notifications._push_executor.submit",
+        side_effect=RuntimeError("Notification executor is stopping"),
     )
     def test_notification_failure_does_not_rollback_created_announcement(
         self,
@@ -1431,7 +1431,7 @@ class AnnouncementNotificationSendTests(TestCase):
         self.client.force_login(self.moderator)
 
         with (
-            patch("announcements.views.logger.exception") as log_exception,
+            patch("announcements.notifications.logger.exception") as log_exception,
             self.captureOnCommitCallbacks(execute=True),
         ):
             response = self.client.post(
