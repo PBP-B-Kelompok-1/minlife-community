@@ -65,19 +65,15 @@ class UserDetailSerializer(UserSummarySerializer):
     following_count = serializers.IntegerField(source="following.count", read_only=True)
     followers_count = serializers.IntegerField(source="followers.count", read_only=True)
     is_moderator = serializers.SerializerMethodField()
-    zen_points = serializers.SerializerMethodField()
 
     class Meta(UserSummarySerializer.Meta):
         fields = UserSummarySerializer.Meta.fields + [
-            "bio", "date_joined", "is_moderator", "zen_points", "following_count", "followers_count",
+            "bio", "date_joined", "is_moderator", "following_count", "followers_count",
             "social_links", "badges",
         ]
 
     def get_is_moderator(self, obj):
         return obj.groups.filter(name="Moderator").exists()
-
-    def get_zen_points(self, obj):
-        return obj.get_zen_points()
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
