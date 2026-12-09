@@ -144,8 +144,8 @@ class AnnouncementWriteAPITests(AnnouncementAPITestBase):
         self.older.refresh_from_db()
         self.assertEqual(self.older.title, "Repair cafe")
 
-    @patch("announcements.api_views.send_announcement_notification")
-    def test_create_uses_session_creator_and_sends_once_after_commit(self, send):
+    @patch("announcements.api_views.queue_announcement_notification")
+    def test_create_uses_session_creator_and_queues_push_once_after_commit(self, send):
         self.client.force_login(self.moderator)
         payload = {
             **self.payload(), "title": "  New announcement  ",
@@ -169,7 +169,7 @@ class AnnouncementWriteAPITests(AnnouncementAPITestBase):
         legacy = self.client.get(reverse("api:get_announcement_json", args=[announcement.pk]))
         self.assertEqual(legacy.json()["data"]["title"], announcement.title)
 
-    @patch("announcements.api_views.send_announcement_notification")
+    @patch("announcements.api_views.queue_announcement_notification")
     def test_invalid_create_is_400_and_never_sends(self, send):
         self.client.force_login(self.moderator)
         for payload in (
@@ -191,17 +191,37 @@ class AnnouncementWriteAPITests(AnnouncementAPITestBase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("detail", response.data)
 
-    @patch("announcements.api_views.send_announcement_notification")
-    def test_push_failure_keeps_saved_announcement_and_201(self, send):
-        send.side_effect = RuntimeError("Firebase unavailable")
+    @override_settings(FIREBASE_PUSH_ENABLED=True)
+    @patch("announcements.notifications.send_announcement_notification")
+    @patch("announcements.notifications._push_executor.submit")
+    def test_create_queues_push_without_running_firebase_in_request(self, submit, send):
+        from .notifications import _send_queued_notification
+
         self.client.force_login(self.moderator)
-        with self.assertLogs("announcements.api_views", level="ERROR"):
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(self.url(), self.payload(), format="json")
+
+        self.assertEqual(response.status_code, 201)
+        announcement = Announcement.objects.get(pk=response.data["id"])
+        submit.assert_called_once_with(
+            _send_queued_notification,
+            announcement,
+            "http://testserver" + reverse("announcements:detail", args=[announcement.pk]),
+        )
+        send.assert_not_called()
+
+    @override_settings(FIREBASE_PUSH_ENABLED=True)
+    @patch("announcements.notifications._push_executor.submit", side_effect=RuntimeError)
+    def test_push_queue_failure_keeps_saved_announcement_and_201(self, submit):
+        self.client.force_login(self.moderator)
+        with self.assertLogs("announcements.notifications", level="ERROR"):
             with self.captureOnCommitCallbacks(execute=True):
                 response = self.client.post(self.url(), self.payload(), format="json")
         self.assertEqual(response.status_code, 201)
         self.assertTrue(Announcement.objects.filter(pk=response.data["id"]).exists())
+        submit.assert_called_once()
 
-    @patch("announcements.api_views.send_announcement_notification")
+    @patch("announcements.api_views.queue_announcement_notification")
     def test_rolled_back_create_does_not_send(self, send):
         self.client.force_login(self.moderator)
         with self.captureOnCommitCallbacks(execute=True):
@@ -212,7 +232,7 @@ class AnnouncementWriteAPITests(AnnouncementAPITestBase):
         self.assertEqual(Announcement.objects.count(), 2)
         send.assert_not_called()
 
-    @patch("announcements.api_views.send_announcement_notification")
+    @patch("announcements.api_views.queue_announcement_notification")
     def test_patch_preserves_content_creator_and_creation_time_without_push(self, send):
         self.client.force_login(self.moderator)
         self.older.refresh_from_db()

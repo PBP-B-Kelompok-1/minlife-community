@@ -1,10 +1,12 @@
 import base64
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 import firebase_admin
 from django.conf import settings
+from django.db import close_old_connections, connections
 from firebase_admin import credentials, exceptions, messaging
 
 from .models import FCMSubscription
@@ -12,6 +14,7 @@ from .models import FCMSubscription
 
 FCM_BATCH_SIZE = 500
 logger = logging.getLogger(__name__)
+_push_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="announcement-push")
 
 
 def _build_firebase_credential():
@@ -115,3 +118,24 @@ def send_announcement_notification(announcement, detail_url):
             ).delete()
 
     return success_count
+
+
+def queue_announcement_notification(announcement, detail_url):
+    """Schedule best-effort push from an on-commit callback."""
+    if not settings.FIREBASE_PUSH_ENABLED:
+        return
+
+    try:
+        _push_executor.submit(_send_queued_notification, announcement, detail_url)
+    except RuntimeError:
+        logger.exception("Could not queue notification for announcement %s.", announcement.pk)
+
+
+def _send_queued_notification(announcement, detail_url):
+    try:
+        close_old_connections()
+        send_announcement_notification(announcement, detail_url)
+    except Exception:
+        logger.exception("Could not send notification for announcement %s.", announcement.pk)
+    finally:
+        connections.close_all()
