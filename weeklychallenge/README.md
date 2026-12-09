@@ -671,6 +671,18 @@ deployed environments.
   `weeklychallenge/tests_api.py`. `python manage.py test weeklychallenge` is
   currently blocked by missing dependencies (see D1).
 
+### D3 - Adding post-PWS verification commands
+
+- Date: 2026-12-09
+- Suggested commit message: `docs(weeklychallenge): add post-deploy verification checklist`
+- Files changed:
+  - `weeklychallenge/README.md`
+- What and why: Added a Windows PowerShell `curl.exe` smoke-check sequence for
+  session login, public reads, moderator creation without a CSRF header, and
+  deletion of the created challenge.
+- How to verify: Review and run the commands in “Verify after PWS push” after
+  manually deploying the code.
+
 ### Notes for teammates
 
 - PWS deployment remains a manual push; merging a PR does not deploy this API.
@@ -688,11 +700,11 @@ deployed environments.
 
 - Done: D1 was applied manually by the author; README/TODO wording is aligned.
   D2 contract is ready to copy into the Flutter repository.
-- Next: After the D2 checkpoint, resume with D1 verification and then D3.
+- Next: Restore the project's declared dependencies and rerun D1 tests.
 - Known blocker: `python manage.py test weeklychallenge` cannot initialize
   Django until missing dependencies are available; no test result is claimed.
-- PWS: manually push the changes before relying on this contract against the
-  deployed server.
+- PWS: D3 smoke commands are ready. Manually push the changes before relying on
+  this contract against the deployed server.
 
 ### AI disclosure
 
@@ -700,3 +712,66 @@ deployed environments.
 - AI-generated: API contract structure, source-grounded summaries, examples,
   and this journal entry.
 - Manual fixes by author: <fill in>.
+
+## Verify after PWS push
+
+**Push the code to PWS manually before running these checks.** Replace the
+base URL and login placeholders with the PWS host and a moderator account.
+Choose a `week_start` that does not overlap another challenge. The create
+request intentionally has no CSRF header; expect `201 Created` only after D1
+has been pushed to PWS.
+
+Run these commands in Windows PowerShell:
+
+```powershell
+$BASE_URL = "https://<your-pws-host>"
+$USERNAME = "<moderator-username>"
+$PASSWORD = "<moderator-password>"
+$COOKIE_JAR = Join-Path $env:TEMP "weeklychallenge-cookies.txt"
+
+# Log in and save the session cookie; expect HTTP 200.
+$loginJson = @{ username = $USERNAME; password = $PASSWORD } | ConvertTo-Json -Compress
+curl.exe -i -c "$COOKIE_JAR" -b "$COOKIE_JAR" `
+  -H "Content-Type: application/json" `
+  --data-raw $loginJson `
+  "$BASE_URL/api/v1/users/login/"
+
+# Current challenge: expect HTTP 200, or the documented 404 if none is active.
+curl.exe -i -b "$COOKIE_JAR" "$BASE_URL/api/v1/challenges/current/"
+
+# Capabilities: expect HTTP 200, with can_create/change/delete true for a moderator.
+curl.exe -i -b "$COOKIE_JAR" "$BASE_URL/api/v1/challenges/capabilities/"
+
+# Challenge list: expect HTTP 200.
+curl.exe -i -b "$COOKIE_JAR" "$BASE_URL/api/v1/challenges/?status=all&page_size=6"
+
+# Create a challenge: expect HTTP 201. Change week_start if it overlaps an existing challenge.
+$createJson = @{
+  title = "PWS verification challenge"
+  background = "PWS verification"
+  description = "Temporary deployment smoke test"
+  goal = "Verify the Weekly Challenge API"
+  upvote_threshold = 1
+  week_start = (Get-Date).AddDays(100).ToString("yyyy-MM-dd")
+  tasks = @(
+    @{
+      day_number = 1
+      title = "Verify API"
+      description = "Temporary smoke-test task"
+    }
+  )
+} | ConvertTo-Json -Depth 5 -Compress
+
+# No X-CSRFToken header is sent.
+curl.exe -i -b "$COOKIE_JAR" `
+  -H "Content-Type: application/json" `
+  --data-raw $createJson `
+  "$BASE_URL/api/v1/challenges/"
+
+# Copy the created object's integer id from the 201 JSON response.
+$CHALLENGE_ID = "<id-from-create-response>"
+
+# Delete the test challenge: expect HTTP 204 No Content and an empty body.
+curl.exe -i -b "$COOKIE_JAR" -X DELETE `
+  "$BASE_URL/api/v1/challenges/$CHALLENGE_ID/"
+```
