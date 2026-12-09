@@ -1,6 +1,7 @@
 import base64
 import json
 import logging
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
@@ -12,9 +13,11 @@ from firebase_admin import credentials, exceptions, messaging
 from .models import FCMSubscription
 
 
-FCM_BATCH_SIZE = 500
+# The synchronous Firebase SDK starts a worker thread for each FID in a batch.
+FCM_BATCH_SIZE = 4
+FCM_HTTP_TIMEOUT_SECONDS = 10
 logger = logging.getLogger(__name__)
-_push_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="announcement-push")
+_push_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="announcement-push")
 
 
 def _build_firebase_credential():
@@ -32,7 +35,9 @@ def _get_firebase_app():
     try:
         return firebase_admin.get_app()
     except ValueError:
-        return firebase_admin.initialize_app(_build_firebase_credential())
+        return firebase_admin.initialize_app(
+            _build_firebase_credential(), {"httpTimeout": FCM_HTTP_TIMEOUT_SECONDS},
+        )
 
 
 def _notification_body(announcement):
@@ -68,10 +73,12 @@ def send_announcement_notification(announcement, detail_url):
         subscriptions.values_list("installation_id", flat=True)
     )
     if not installation_ids:
+        logger.info("No push recipients for announcement %s.", announcement.pk)
         return 0
 
     firebase_app = _get_firebase_app()
     success_count = 0
+    failure_codes = Counter()
 
     for installation_id_batch in _chunks(installation_ids, FCM_BATCH_SIZE):
         message = messaging.MulticastMessage(
@@ -92,7 +99,8 @@ def send_announcement_notification(announcement, detail_url):
                 message,
                 app=firebase_app,
             )
-        except (exceptions.FirebaseError, ValueError):
+        except (exceptions.FirebaseError, ValueError) as error:
+            failure_codes[type(error).__name__] += len(installation_id_batch)
             logger.exception(
                 "Could not send an FCM notification batch for announcement %s.",
                 announcement.pk,
@@ -100,23 +108,24 @@ def send_announcement_notification(announcement, detail_url):
             continue
 
         success_count += response.success_count
-        unregistered_ids = [
-            installation_id
-            for installation_id, send_response in zip(
-                installation_id_batch,
-                response.responses,
-            )
-            if not send_response.success
-            and isinstance(
-                send_response.exception,
-                messaging.UnregisteredError,
-            )
-        ]
+        unregistered_ids = []
+        for installation_id, send_response in zip(installation_id_batch, response.responses):
+            if send_response.success:
+                continue
+            error = send_response.exception
+            failure_codes[type(error).__name__] += 1
+            if isinstance(error, messaging.UnregisteredError):
+                unregistered_ids.append(installation_id)
         if unregistered_ids:
             FCMSubscription.objects.filter(
                 installation_id__in=unregistered_ids
             ).delete()
 
+    log_result = logger.warning if failure_codes else logger.info
+    log_result(
+        "Announcement push %s: FCM accepted %s/%s attempts; failure types=%s.",
+        announcement.pk, success_count, len(installation_ids), dict(failure_codes),
+    )
     return success_count
 
 

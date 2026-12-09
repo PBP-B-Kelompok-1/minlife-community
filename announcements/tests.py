@@ -1285,6 +1285,45 @@ class AnnouncementNotificationSendTests(TestCase):
         )
         self.assertIs(firebase_send.call_args.kwargs["app"], firebase_app)
 
+    def test_sender_limits_concurrent_firebase_requests_and_reports_failures(self):
+        from .models import FCMSubscription
+        from .notifications import send_announcement_notification
+
+        for index in range(9):
+            FCMSubscription.objects.create(
+                user=self.subscriber, installation_id=f"test-recipient-{index}",
+            )
+        announcement = Announcement.objects.create(
+            created_by=self.moderator, **self.valid_form_data(),
+        )
+
+        def fake_send(message, app):
+            responses = [
+                SimpleNamespace(
+                    success=fid != "test-recipient-0",
+                    exception=ValueError("test-recipient-0") if fid == "test-recipient-0" else None,
+                )
+                for fid in message.fids
+            ]
+            return SimpleNamespace(
+                success_count=sum(response.success for response in responses),
+                responses=responses,
+            )
+
+        with (
+            patch("announcements.notifications._get_firebase_app", return_value=object()),
+            patch("announcements.notifications.messaging.send_each_for_multicast", side_effect=fake_send) as send,
+            self.assertLogs("announcements.notifications", level="WARNING") as logs,
+        ):
+            sent = send_announcement_notification(announcement, "https://example.com/announcement/")
+
+        batches = [call.args[0].fids for call in send.call_args_list]
+        self.assertEqual([len(batch) for batch in batches], [4, 4, 2])
+        self.assertEqual(sent, 9)
+        self.assertIn("FCM accepted 9/10", logs.output[0])
+        self.assertIn("ValueError", logs.output[0])
+        self.assertNotIn("test-recipient-0", logs.output[0])
+
     def test_sender_skips_firebase_when_there_are_no_subscriptions(self):
         from .models import FCMSubscription
         from .notifications import send_announcement_notification
