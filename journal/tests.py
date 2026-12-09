@@ -195,3 +195,58 @@ class JournalApiTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 405)
         self.client.logout()
         self.assertEqual(self.client.post(url).status_code, 401)
+
+
+    def test_mobile_contract_matches_web_and_preserves_existing_entries(self):
+        day = "2026-11-20"
+        url = reverse("journal_api:entry", args=[day])
+        month = reverse("journal_api:month")
+        delete = reverse("journal_api:entry_delete", args=[day])
+        empty = {"date": day, "exists": False, "content": "", "visibility": "private"}
+        self.assertEqual(self.client.get(url).json(), empty)
+
+        existing = self.client.post(
+            entry_url(day),
+            {"content": "<p>Entri lama</p>", "visibility": "public"},
+            content_type="application/json",
+        )
+        self.assertEqual(existing.status_code, 201)
+        old_payload = self.client.get(url).json()
+        self.assertEqual(old_payload, existing.json())
+
+        updated = self.client.post(
+            url, {"content": "<p>Diedit dari APK</p>"}, content_type="application/json",
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json(), self.client.get(entry_url(day)).json())
+        self.assertEqual(updated.json()["visibility"], "private")
+        summary = self.client.get(month, {"year": 2026, "month": 11}).json()
+        self.assertEqual(set(summary), {"year", "month", "count", "entries"})
+        self.assertEqual(set(summary["entries"][0]), {"date", "snippet", "visibility", "updated"})
+        self.assertEqual(summary["entries"][0]["snippet"], "Diedit dari APK")
+
+        self.client.force_login(self.bob)
+        self.assertEqual(self.client.get(url).json(), empty)
+        self.assertEqual(self.client.post(delete, {}).status_code, 404)
+        self.client.force_login(self.alice)
+        self.assertEqual(self.client.post(delete, {}).json(), empty)
+
+    def test_mobile_error_contract_accepts_guest_and_invalid_payload_cases(self):
+        url = reverse("journal_api:entry", args=["2026-11-20"])
+        for payload, message in [
+            ({"content": ""}, "Isi entry tidak boleh kosong."),
+            ({"content": 123}, "Data tidak valid."),
+            ({"content": "a" * 50001}, "Entry terlalu panjang."),
+        ]:
+            with self.subTest(message=message):
+                response = self.client.post(url, payload, content_type="application/json")
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), {"error": message})
+
+        malformed = self.client.post(url, "not json", content_type="application/json")
+        self.assertEqual(malformed.status_code, 400)
+        self.assertEqual(malformed.json(), {"error": "Data tidak valid."})
+        self.client.logout()
+        unauthorized = self.client.get(url)
+        self.assertEqual(unauthorized.status_code, 401)
+        self.assertEqual(unauthorized.json(), {"error": "Sesi habis, silakan login lagi."})
